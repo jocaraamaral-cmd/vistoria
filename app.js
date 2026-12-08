@@ -83,6 +83,8 @@ async function apagarPonto(p) {
 async function apagarObra(id) {
   for (const p of await pontosDa(id)) await apagarPonto(p);
   for (const pl of await plantasDa(id)) { await del('blobs', pl.blobId); await del('plantas', pl.id); }
+  const o = await get('obras', id);
+  if (o?.sateliteBlobId) await del('blobs', o.sateliteBlobId);
   await del('obras', id);
 }
 
@@ -242,6 +244,8 @@ async function vObra(id) {
   for (const p of pontos) { const b = await lerBlob(p.croqui?.blobId || p.fotos?.[0]?.blobId); if (b) thumbs[p.id] = url(b); }
   const thumbsPl = {};
   for (const pl of plantas) { const b = await lerBlob(pl.blobId); if (b) thumbsPl[pl.id] = url(b); }
+  const satBlob = await lerBlob(o.sateliteBlobId);
+  const satUrl = satBlob ? url(satBlob) : null;
 
   tela.innerHTML = `
     <div class="cartao">
@@ -252,15 +256,31 @@ async function vObra(id) {
       </div>
     </div>
 
-    <h2>Pontos de inspeção (${pontos.length})</h2>
-    ${pontos.length ? `<ul class="lista" id="pontos">${pontos.map((p, i) => `
-      <li class="item" data-id="${p.id}">
-        ${thumbs[p.id] ? `<img class="mini" src="${thumbs[p.id]}" alt="">` : '<div class="mini"></div>'}
-        <div class="txt"><b>${i + 1}. ${esc(p.titulo || '(sem título)')}</b>
-          <small>${esc(p.localizacao || 'sem localização')} · ${(p.fotos || []).length} foto(s)</small>
-          ${p.riscoNivel ? `<br><span class="selo ${nivelCls(p.riscoNivel)}">Risco ${esc(p.riscoNivel)}</span>` : ''}</div>
-        <div class="ordem"><button data-mover="-1" aria-label="Subir">▲</button><button data-mover="1" aria-label="Descer">▼</button></div>
-      </li>`).join('')}</ul>` : '<div class="vazio">Nenhum ponto ainda. Toque em “+ Ponto” para começar.</div>'}
+    <h2>Endereço e localização</h2>
+    <div class="cartao">
+      <label>Endereço</label>
+      ${campoDitado('endereco', 'endereco', o.endereco, 'Rua, número, bairro, cidade – UF', 'input')}
+      <div class="linha" style="margin-top:8px">
+        <button class="btn sec peq" id="geoBusca">📍 Localizar endereço</button>
+        <button class="btn sec peq" id="geoGps">📌 Usar minha posição (GPS)</button>
+      </div>
+      <p class="ajuda" id="geoInfo">${o.geo ? `Ponto: ${o.geo.lat.toFixed(5)}, ${o.geo.lon.toFixed(5)}` : 'Localize o endereço ou use o GPS no local para gerar a imagem de satélite.'}</p>
+      <div id="mapaBox" ${o.geo ? '' : 'hidden'}>
+        <div id="mapa"><canvas width="1200" height="750"></canvas></div>
+        <div class="linha" style="margin-top:6px">
+          <button class="btn sec peq" id="zMenos" aria-label="Afastar">−</button>
+          <button class="btn sec peq" id="zMais" aria-label="Aproximar">+</button>
+          <span class="ajuda cresce">Arraste para enquadrar. A seta “LOCAL” marca o imóvel.</span>
+        </div>
+        <div class="linha" style="margin-top:6px"><button class="btn peq" id="salvarSat">Usar esta imagem no relatório</button></div>
+      </div>
+      <div id="satBox">${satUrl ? `<label>Imagem de satélite para o relatório</label><img class="croqui-prev" src="${satUrl}" alt="Imagem de satélite">` : ''}</div>
+      <div class="linha" style="margin-top:6px">
+        <button class="btn sec peq" id="satPropria">Usar imagem própria (print)</button>
+        ${satUrl ? '<button class="btn perigo peq" id="satRemover">Remover imagem</button>' : ''}
+      </div>
+      <input type="file" id="fsat" accept="image/*">
+    </div>
 
     <h2>Anamnese</h2>
     <div class="cartao">
@@ -279,6 +299,16 @@ async function vObra(id) {
     <div class="linha"><button class="btn sec" id="addPl">+ Adicionar planta (imagem ou PDF)</button></div>
     <input type="file" id="fpl" accept="image/*,application/pdf" multiple>
 
+    <h2>Pontos de inspeção (${pontos.length})</h2>
+    ${pontos.length ? `<ul class="lista" id="pontos">${pontos.map((p, i) => `
+      <li class="item" data-id="${p.id}">
+        ${thumbs[p.id] ? `<img class="mini" src="${thumbs[p.id]}" alt="">` : '<div class="mini"></div>'}
+        <div class="txt"><b>${i + 1}. ${esc(p.titulo || '(sem título)')}</b>
+          <small>${esc(p.localizacao || 'sem localização')} · ${(p.fotos || []).length} foto(s)</small>
+          ${p.riscoNivel ? `<br><span class="selo ${nivelCls(p.riscoNivel)}">Risco ${esc(p.riscoNivel)}</span>` : ''}</div>
+        <div class="ordem"><button data-mover="-1" aria-label="Subir">▲</button><button data-mover="1" aria-label="Descer">▼</button></div>
+      </li>`).join('')}</ul>` : '<div class="vazio">Nenhum ponto ainda. Toque em “+ Ponto” para começar.</div>'}
+
     <h2>Enviar</h2>
     <div class="cartao">
       <p class="ajuda" style="margin-top:0">Gera um pacote .zip com tudo (textos, fotos, croquis e plantas). Ele serve para gerar o relatório no PC e também como cópia de segurança.</p>
@@ -293,6 +323,7 @@ async function vObra(id) {
 
   vincular(o, 'obras', tela);
   ligarMics(tela);
+  ligarMapa(o);
   $('[data-campo=nome]').addEventListener('input', (e) => titulo(e.target.value || 'Vistoria', '#/'));
 
   $$('#pontos .item').forEach((li) => {
@@ -340,6 +371,183 @@ async function vObra(id) {
     await apagarObra(id);
     location.hash = '#/';
   };
+}
+
+// ---------------------------------------------------------------- endereço e imagem de satélite
+const TILE_URL = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+const SAT_FONTE = 'Esri, Maxar, Earthstar Geographics';
+const mundo = (z) => 256 * 2 ** z;
+const lon2px = (lon, z) => ((lon + 180) / 360) * mundo(z);
+const lat2px = (lat, z) => { const r = (lat * Math.PI) / 180; return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * mundo(z); };
+const px2lon = (x, z) => (x / mundo(z)) * 360 - 180;
+const px2lat = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / mundo(z)))) * 180) / Math.PI;
+
+function ligarMapa(o) {
+  const box = $('#mapaBox');
+  const cv = $('#mapa canvas');
+  const cx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  const tiles = new Map();
+  let pendenteDesenho = false;
+
+  const z = () => o.geo.z;
+  const centro = () => ({ x: lon2px(o.geo.clon, z()), y: lat2px(o.geo.clat, z()) });
+
+  function desenhar() {
+    pendenteDesenho = false;
+    if (!o.geo) return;
+    const c = centro();
+    const x0 = c.x - W / 2, y0 = c.y - H / 2;
+    cx.fillStyle = '#c9ced6';
+    cx.fillRect(0, 0, W, H);
+    for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + W) / 256); tx++) {
+      for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + H) / 256); ty++) {
+        const k = `${z()}/${tx}/${ty}`;
+        let im = tiles.get(k);
+        if (!im) {
+          im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => { if (!pendenteDesenho) { pendenteDesenho = true; requestAnimationFrame(desenhar); } };
+          im.src = TILE_URL(z(), tx, ty);
+          tiles.set(k, im);
+        }
+        if (im.complete && im.naturalWidth) cx.drawImage(im, tx * 256 - x0, ty * 256 - y0);
+      }
+    }
+    // marcação "LOCAL" com seta vermelha apontando o imóvel
+    const px = lon2px(o.geo.lon, z()) - x0, py = lat2px(o.geo.lat, z()) - y0;
+    cx.lineJoin = 'round';
+    cx.fillStyle = '#e00000';
+    cx.strokeStyle = '#fff';
+    cx.lineWidth = 3;
+    cx.beginPath();
+    cx.moveTo(px, py);
+    cx.lineTo(px - 22, py - 26);
+    cx.lineTo(px - 9, py - 26);
+    cx.lineTo(px - 9, py - 52);
+    cx.lineTo(px + 9, py - 52);
+    cx.lineTo(px + 9, py - 26);
+    cx.lineTo(px + 22, py - 26);
+    cx.closePath();
+    cx.fill();
+    cx.stroke();
+    cx.font = 'bold 26px sans-serif';
+    const lw = cx.measureText('LOCAL').width + 24;
+    cx.fillStyle = '#fff';
+    cx.strokeStyle = '#e00000';
+    cx.lineWidth = 4;
+    cx.beginPath();
+    cx.roundRect(px - lw / 2, py - 96, lw, 42, 6);
+    cx.fill();
+    cx.stroke();
+    cx.fillStyle = '#e00000';
+    cx.textAlign = 'center';
+    cx.fillText('LOCAL', px, py - 66);
+    cx.textAlign = 'start';
+    // escala gráfica
+    const mpp = (156543.03392 * Math.cos((o.geo.clat * Math.PI) / 180)) / 2 ** z();
+    const metros = [20, 50, 100, 200, 500, 1000].find((m) => m / mpp > 140) || 1000;
+    const bar = metros / mpp;
+    cx.fillStyle = 'rgba(255,255,255,.85)';
+    cx.fillRect(16, H - 58, bar + 24, 42);
+    cx.fillStyle = '#000';
+    cx.fillRect(28, H - 28, bar, 6);
+    cx.font = 'bold 22px sans-serif';
+    cx.fillText(`${metros} m`, 28, H - 36);
+    // fonte
+    cx.font = '18px sans-serif';
+    const t = 'Imagem: ' + SAT_FONTE;
+    const tw = cx.measureText(t).width;
+    cx.fillStyle = 'rgba(0,0,0,.55)';
+    cx.fillRect(W - tw - 20, H - 30, tw + 20, 30);
+    cx.fillStyle = '#fff';
+    cx.fillText(t, W - tw - 10, H - 9);
+  }
+
+  const salvarGeo = () => agendar(() => put('obras', o));
+  function definirPonto(lat, lon, info) {
+    o.geo = { lat, lon, clat: lat, clon: lon, z: 18 };
+    salvarGeo();
+    box.hidden = false;
+    $('#geoInfo').textContent = info;
+    desenhar();
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  $('#geoBusca').onclick = async () => {
+    const q = ($('#endereco').value || '').trim();
+    if (!q) { aviso('Digite o endereço primeiro.'); return; }
+    aviso('Buscando endereço…', 15000);
+    try {
+      const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&accept-language=pt-BR&q=' + encodeURIComponent(q));
+      const js = await r.json();
+      if (!js.length) { aviso('Endereço não encontrado. Tente só rua, número e cidade, ou use o GPS no local.', 6000); return; }
+      aviso('Endereço localizado.');
+      definirPonto(+js[0].lat, +js[0].lon, 'Encontrado: ' + js[0].display_name + ' — confira a seta; arraste o mapa se precisar.');
+    } catch { aviso('Sem internet para buscar o endereço.', 5000); }
+  };
+  $('#geoGps').onclick = () => {
+    if (!navigator.geolocation) { aviso('GPS indisponível neste navegador.'); return; }
+    aviso('Obtendo posição…', 20000);
+    navigator.geolocation.getCurrentPosition(
+      (p) => { aviso('Posição obtida.'); definirPonto(p.coords.latitude, p.coords.longitude, `Posição do GPS (precisão de ~${Math.round(p.coords.accuracy)} m).`); },
+      (e) => aviso('Não foi possível obter a posição: ' + e.message, 5000),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+    );
+  };
+  const mudarZoom = (d) => { if (!o.geo) return; o.geo.z = Math.max(14, Math.min(19, o.geo.z + d)); salvarGeo(); desenhar(); };
+  $('#zMenos').onclick = () => mudarZoom(-1);
+  $('#zMais').onclick = () => mudarZoom(1);
+
+  let arr = null;
+  cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); const c = centro(); arr = { x: e.clientX, y: e.clientY, c }; });
+  cv.addEventListener('pointermove', (e) => {
+    if (!arr) return;
+    const k = W / cv.getBoundingClientRect().width;
+    o.geo.clon = px2lon(arr.c.x - (e.clientX - arr.x) * k, z());
+    o.geo.clat = px2lat(arr.c.y - (e.clientY - arr.y) * k, z());
+    desenhar();
+  });
+  const fim = () => { if (arr) { arr = null; salvarGeo(); } };
+  cv.addEventListener('pointerup', fim);
+  cv.addEventListener('pointercancel', fim);
+
+  async function guardarSatelite(blob, fonte) {
+    const antigo = o.sateliteBlobId;
+    o.sateliteBlobId = await guardarBlob(blob);
+    o.sateliteFonte = fonte;
+    pendente = null;
+    await put('obras', o);
+    if (antigo) await del('blobs', antigo);
+    vObra(o.id);
+  }
+  $('#salvarSat').onclick = async () => {
+    const faltando = [...tiles.values()].some((im) => !im.complete);
+    if (faltando && !confirm('Algumas partes da imagem ainda estão carregando. Salvar assim mesmo?')) return;
+    try {
+      const blob = await new Promise((res, rej) => { try { cv.toBlob((b) => (b ? res(b) : rej(new Error('vazio'))), 'image/jpeg', 0.9); } catch (err) { rej(err); } });
+      await guardarSatelite(blob, SAT_FONTE);
+      aviso('Imagem de satélite salva.');
+    } catch (err) { console.error(err); aviso('Não foi possível salvar a imagem: ' + err.message, 5000); }
+  };
+  $('#satPropria').onclick = () => $('#fsat').click();
+  $('#fsat').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const { blob } = await comprimir(f, 2000, 0.88);
+    await guardarSatelite(blob, 'google maps');
+    aviso('Imagem salva.');
+  };
+  if ($('#satRemover')) $('#satRemover').onclick = async () => {
+    if (!confirm('Remover a imagem de localização?')) return;
+    await del('blobs', o.sateliteBlobId);
+    o.sateliteBlobId = null;
+    pendente = null;
+    await put('obras', o);
+    vObra(o.id);
+  };
+
+  if (o.geo) desenhar();
 }
 
 async function moverPonto(pid, dir, pontos, obraId) {
@@ -392,6 +600,7 @@ async function vPonto(pid) {
       <button class="btn" id="cam">📷 Tirar foto</button>
       <button class="btn sec" id="gal">🖼 Da galeria</button>
     </div>
+    <p class="ajuda">Fotos tiradas pelo 📷 também ficam salvas em resolução original na pasta Downloads do celular.</p>
     <input type="file" id="fcam" accept="image/*" capture="environment">
     <input type="file" id="fgal" accept="image/*" multiple>
 
@@ -467,8 +676,25 @@ async function vPonto(pid) {
     $(sel).onchange = async (e) => {
       const files = [...e.target.files];
       e.target.value = '';
-      if (files.length) try { await addFotos(files); } catch (err) { console.error(err); aviso('Erro na foto: ' + err.message, 5000); }
+      if (!files.length) return;
+      // foto da câmera: guarda o ARQUIVO ORIGINAL (resolução total, com EXIF) na pasta Downloads
+      if (sel === '#fcam') files.forEach((f) => salvarOriginal(f, n));
+      try { await addFotos(files); } catch (err) { console.error(err); aviso('Erro na foto: ' + err.message, 5000); }
+      if (sel === '#fcam') aviso('Foto adicionada. Original salvo em Downloads.', 3500);
     };
+  }
+  const obraDoPonto = await get('obras', p.obraId);
+  function salvarOriginal(file, numPonto) {
+    const d = new Date();
+    const carimbo = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const ext = (file.name.match(/\.[a-z0-9]+$/i) || ['.jpg'])[0];
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = `${slug(obraDoPonto?.documento || obraDoPonto?.nome || 'vistoria')}_P${pad(numPonto)}_${carimbo}${ext}`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
 
   const desenharChips = () => {
@@ -704,10 +930,14 @@ async function exportar(obraId, compartilhar) {
     const json = {
       formato: 'zmc-vistoria/1',
       exportado: new Date().toISOString(),
-      obra: { id: o.id, nome: o.nome, documento: o.documento, data: o.data, anamnese: o.anamnese, observacoes: o.observacoes, ultimaPlanta: o.ultimaPlanta },
+      obra: { id: o.id, nome: o.nome, documento: o.documento, data: o.data, endereco: o.endereco || '', geo: o.geo || null,
+        satelite: null, sateliteFonte: o.sateliteFonte || '',
+        anamnese: o.anamnese, observacoes: o.observacoes, ultimaPlanta: o.ultimaPlanta },
       plantas: [],
       pontos: [],
     };
+    const sat = await lerBlob(o.sateliteBlobId);
+    if (sat) { json.obra.satelite = 'identificacao/localizacao.jpg'; entries.push({ name: json.obra.satelite, data: sat }); }
     for (const [i, pl] of plantas.entries()) {
       const arq = `plantas/planta_${pad(i + 1)}.jpg`;
       entries.push({ name: arq, data: await lerBlob(pl.blobId) });
@@ -787,8 +1017,10 @@ async function importar(file) {
     });
   }
   const o = js.obra || {};
-  await put('obras', { id, nome: o.nome || '', documento: o.documento || '', data: o.data || '', anamnese: o.anamnese || '',
-    observacoes: o.observacoes || '', ultimaPlanta: mapa[o.ultimaPlanta], criado: Date.now() });
+  const satB = o.satelite ? jpg(o.satelite) : null;
+  await put('obras', { id, nome: o.nome || '', documento: o.documento || '', data: o.data || '', endereco: o.endereco || '', geo: o.geo || null,
+    sateliteBlobId: satB ? await guardarBlob(satB) : null, sateliteFonte: o.sateliteFonte || '',
+    anamnese: o.anamnese || '', observacoes: o.observacoes || '', ultimaPlanta: mapa[o.ultimaPlanta], criado: Date.now() });
   aviso('Pacote importado.');
   location.hash = '#/obra/' + id;
 }

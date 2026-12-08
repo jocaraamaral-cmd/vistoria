@@ -1,6 +1,6 @@
 // Mantém o app disponível sem internet (obra sem sinal).
 // Ao publicar uma nova versão do app, aumente o número abaixo.
-const CACHE = 'zmc-vistoria-v1';
+const CACHE = 'zmc-vistoria-v2';
 const ARQUIVOS = [
   './', './index.html', './style.css', './app.js', './zip.js', './manifest.webmanifest',
   './icon.svg', './icon-192.png', './icon-512.png', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs',

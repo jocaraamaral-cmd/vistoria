@@ -71,6 +71,8 @@ textarea { min-height: 96px; resize: vertical; }
 #visor { position: relative; width: 100%; aspect-ratio: 4/3; background: #fff; border: 2px solid var(--azul);
   border-radius: 8px; overflow: hidden; touch-action: none; }
 #visor canvas { width: 100%; height: 100%; display: block; }
+#mapa { width: 100%; aspect-ratio: 16/10; border: 2px solid var(--azul); border-radius: 8px; overflow: hidden; touch-action: none; background: #c9ced6; }
+#mapa canvas { width: 100%; height: 100%; display: block; cursor: grab; }
 .modo { display: flex; border: 1px solid var(--azul); border-radius: 8px; overflow: hidden; }
 .modo button { flex: 1; border: 0; background: #fff; color: var(--azul); font: inherit; font-weight: 600; padding: 9px 12px; cursor: pointer; min-height: 42px; }
 .modo button.on { background: var(--azul); color: #fff; }
