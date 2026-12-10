@@ -6,6 +6,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const pad = (n) => String(n).padStart(2, '0');
+const hojeLocal = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const porOrdem = (a, b) => (a.ordem ?? 0) - (b.ordem ?? 0);
 const fmtData = (d) => (d ? d.split('-').reverse().join('/') : '');
 const slug = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '_').replace(/^_|_$/g, '') || 'vistoria';
@@ -221,7 +222,7 @@ async function vInicio() {
     <input type="file" id="fimp" accept=".zip,application/zip,application/x-zip-compressed">`;
   $$('.item', tela).forEach((li) => (li.onclick = () => (location.hash = '#/obra/' + li.dataset.id)));
   $('#nova').onclick = async () => {
-    const o = { id: uid(), nome: '', documento: '', data: new Date().toISOString().slice(0, 10), anamnese: '', observacoes: '', criado: Date.now() };
+    const o = { id: uid(), nome: '', documento: '', data: hojeLocal(), anamnese: '', observacoes: '', criado: Date.now() };
     await put('obras', o);
     location.hash = '#/obra/' + o.id;
   };
@@ -966,21 +967,45 @@ async function exportar(obraId, compartilhar) {
     const zip = await createZip(entries);
     const nome = `${slug(o.documento || o.nome)}_vistoria_${(o.data || '').replace(/-/g, '')}.zip`;
     const file = new File([zip], nome, { type: 'application/zip' });
-    if (compartilhar && navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: nome });
-      aviso('Pacote compartilhado.');
-    } else {
+    const mb = (zip.size / 1048576).toFixed(1);
+    const baixar = () => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(file);
       a.download = nome;
       document.body.append(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      aviso(`Pacote salvo: ${nome} (${(zip.size / 1048576).toFixed(1)} MB)`, 5000);
-    }
+      setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+      aviso(`Pacote salvo em Downloads: ${nome} (${mb} MB)`, 6000);
+    };
+    if (!compartilhar) { baixar(); return; }
+    // O Android só abre "Compartilhar" logo após um toque; como montar o pacote demora,
+    // mostramos um botão para um toque novo.
+    $('#pronto')?.remove();
+    const div = document.createElement('div');
+    div.id = 'pronto';
+    div.innerHTML = `<div class="cartao"><b>Pacote pronto</b><p class="ajuda">${esc(nome)} · ${mb} MB</p>
+      <div class="linha"><button class="btn" data-a="enviar">Enviar agora</button><button class="btn sec" data-a="baixar">Baixar</button>
+      <button class="btn sec" data-a="fechar">Fechar</button></div></div>`;
+    document.body.append(div);
+    div.querySelector('[data-a=fechar]').onclick = () => div.remove();
+    div.querySelector('[data-a=baixar]').onclick = () => { div.remove(); baixar(); };
+    div.querySelector('[data-a=enviar]').onclick = async () => {
+      try {
+        if (!navigator.canShare?.({ files: [file] })) throw new Error('compartilhamento de arquivos indisponível');
+        await navigator.share({ files: [file], title: nome });
+        div.remove();
+        aviso('Pacote enviado.');
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        console.error(err);
+        aviso(`Não foi possível compartilhar (${err.message}). Use “Baixar” e envie o arquivo pela pasta Downloads.`, 8000);
+      }
+    };
+    limpezas.push(() => div.remove());
   } catch (err) {
-    if (err.name !== 'AbortError') { console.error(err); aviso('Erro ao exportar: ' + err.message, 5000); }
+    console.error(err);
+    aviso('Erro ao exportar: ' + err.message, 6000);
   }
 }
 
